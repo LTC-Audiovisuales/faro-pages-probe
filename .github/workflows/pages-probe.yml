@@ -1,0 +1,57 @@
+name: Prueba ficticia en Pages
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pages-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+        id: pages
+      - name: Generar ZIP ficticio y manifiesto
+        env:
+          BASE: ${{ steps.pages.outputs.base_url }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, random, zipfile
+          base = os.environ['BASE'].rstrip('/')
+          assert base.lower() == 'https://ltc-audiovisuales.github.io/faro-pages-probe'
+          p = pathlib.Path('prueba')
+          p.mkdir()
+          f = p/'faro-ficticio.zip'
+          name = 'datos-ficticios-sin-ejecutable.bin'
+          with zipfile.ZipFile(f, 'w') as z:
+              z.writestr(name, b'')
+          count = 139111661 - f.stat().st_size
+          rng = random.Random(20261206)
+          with zipfile.ZipFile(f, 'w', compression=zipfile.ZIP_STORED) as z:
+              with z.open(name, 'w') as out:
+                  while count:
+                      n = min(count, 1048576)
+                      out.write(rng.randbytes(n))
+                      count -= n
+          assert f.stat().st_size == 139111661
+          with zipfile.ZipFile(f) as z:
+              assert z.namelist() == [name] and z.testzip() is None
+          with f.open('rb') as inp:
+              digest = hashlib.file_digest(inp, 'sha256').hexdigest()
+          (p/'manifiesto-ficticio.json').write_text(json.dumps(dict(solo_prueba=True, paquete=base+'/'+f.name, bytes=f.stat().st_size, sha256=digest))+'\n', encoding='utf-8')
+          (p/'index.html').write_text('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Prueba ficticia</title><p>Datos ficticios. No es una distribución oficial.</p></html>', encoding='utf-8')
+          print(f.stat().st_size, digest)
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: prueba
+          retention-days: 1
+      - uses: actions/deploy-pages@v4
+        id: deploy
